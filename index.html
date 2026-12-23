@@ -31,7 +31,7 @@
   </style>
 </head>
 <body>
-  <canvas id="scene" aria-label="Animated ASCII-art bouquet of seven cream and blush-pink peonies, eucalyptus leaves, tan kraft-paper cone and bow, drifting petals, sparkles, and scrolling Python code"></canvas>
+  <canvas id="scene" aria-label="Animated ASCII-art bouquet of seven cream and blush-pink peonies, eucalyptus leaves, tan kraft-paper cone and bow, drifting petals, and sparkles"></canvas>
 
   <script>
     (() => {
@@ -177,64 +177,6 @@
           [255, 244, 224]
         ]
       };
-
-      // =========================================================================
-      // Scrolling Background Python Code
-      // =========================================================================
-      const PYTHON_CODE_LINES = [
-        "# botanical phyllotaxis — ascii peony bouquet",
-        "import numpy as np",
-        "from dataclasses import dataclass",
-        "",
-        "GOLDEN_ANGLE = 137.507764  # degrees between successive petals",
-        "DENSITY_RAMP = ' .,:;-~=+*xo#%@M'",
-        "",
-        "@dataclass",
-        "class PetalShape:",
-        "    theta: float",
-        "    radius: float",
-        "    length: float",
-        "    width: float",
-        "    ruffle_phase: float",
-        "",
-        "def spiral_peony(n_petals=52, c=15.4):",
-        "    # each petal cups the heart, its rim in soft waves",
-        "    petals = []",
-        "    for i in range(n_petals):",
-        "        theta = np.radians(i * 137.5)",
-        "        r = c * np.sqrt(i)",
-        "        t = i / max(1, n_petals - 1)",
-        "        length = 18.0 + 52.0 * (t ** 0.78)",
-        "        width  = 16.0 + 44.0 * (t ** 0.82)",
-        "        petals.append(PetalShape(theta, r, length, width, i * 1.7))",
-        "    return petals",
-        "",
-        "def shade_petal(u, v, t, light_dir=(-0.38, -0.52)):",
-        "    # inner petals darken in self-shadow; ruffled rims catch light",
-        "    cup = 0.28 + 0.72 * (u ** 1.25)",
-        "    wave = 0.08 * np.sin(v * np.pi * 3.0 + t * 9.0)",
-        "    rim_glow = np.clip((u - 0.74) / 0.26, 0.0, 1.0) ** 2",
-        "    depth = 0.42 + 0.58 * t",
-        "    return np.clip((cup + wave) * depth + 0.28 * rim_glow, 0.05, 1.0)",
-        "",
-        "def eucalyptus_sprig(stem_curve, pairs=5):",
-        "    # round sage leaves fill the quiet spaces between blooms",
-        "    leaves = []",
-        "    for k in range(pairs):",
-        "        s = (k + 0.6) / (pairs + 0.5)",
-        "        pt, tangent = stem_curve.sample(s)",
-        "        leaves.append((pt, tangent + 0.65))",
-        "        leaves.append((pt, tangent - 0.65))",
-        "    return leaves",
-        "",
-        "def render_ascii_scanline(shapes, grid_w, grid_h):",
-        "    for row in range(grid_h):",
-        "        for col in range(grid_w):",
-        "            val = sample_topmost_shape(shapes, col, row)",
-        "            if val is not None:",
-        "                glyph = DENSITY_RAMP[int(val * 15)]",
-        "                emit(col, row, glyph, val)"
-      ];
 
       // =========================================================================
       // Shape Factories
@@ -891,46 +833,8 @@
       resize();
 
       // =========================================================================
-      // Background Layers: Scrolling Python Code + Twinkling White Sparkles
+      // Background Layer: Twinkling White Sparkles
       // =========================================================================
-      function drawScrollingPythonCode(absTime) {
-        const lineH = clamp(viewH / 38, 14, 21);
-        const fontSize = clamp(lineH * 0.66, 9.5, 13.5);
-        const blockH = PYTHON_CODE_LINES.length * lineH;
-        const scrollY = (absTime * 16) % blockH;
-
-        ctx.save();
-        ctx.font = `400 ${fontSize}px ${MONO_FONT}`;
-        ctx.textAlign = "left";
-        ctx.textBaseline = "top";
-
-        // Position code gently spanning behind and below the bouquet.
-        const colW = Math.min(viewW * 0.88, 660);
-        const leftX = (viewW - colW) * 0.5;
-        const visibleLines = Math.ceil(viewH / lineH) + 2;
-        const firstLineIdx = Math.floor(scrollY / lineH);
-        const yOffset = -(scrollY % lineH);
-
-        for (let i = 0; i < visibleLines; i++) {
-          const line = PYTHON_CODE_LINES[(firstLineIdx + i) % PYTHON_CODE_LINES.length];
-          if (!line) continue;
-
-          const y = yOffset + i * lineH;
-          const ny = y / viewH;
-
-          // Fade softly at top edge, clearer behind and below the bouquet.
-          const edgeFade = smoothstep(0.0, 0.14, ny) * smoothstep(1.0, 0.88, ny);
-          const lowerBoost = 0.78 + 0.52 * smoothstep(0.42, 0.86, ny);
-          const isComment = line.trimStart().startsWith("#");
-          const alpha = (isComment ? 0.22 : 0.17) * edgeFade * lowerBoost;
-
-          ctx.fillStyle = `rgba(182, 188, 198, ${alpha.toFixed(3)})`;
-          ctx.fillText(line, leftX, y);
-        }
-
-        ctx.restore();
-      }
-
       function drawSparkles(absTime) {
         for (let i = 0; i < sparkles.length; i++) {
           const sp = sparkles[i];
@@ -1137,8 +1041,7 @@
         ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, viewW, viewH);
 
-        // Background scrolling Python code + twinkling white sparkles.
-        drawScrollingPythonCode(absTime);
+        // Twinkling white sparkles.
         drawSparkles(absTime);
 
         // Animated ASCII peony bouquet.

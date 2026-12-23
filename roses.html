@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>Digital Flowers — Typographic Bouquet</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23b81838'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23f25c84'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23ffd0dc'/%3E%3C/svg%3E" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06050a;
+      color: #d8cfc4;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .caption {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: clamp(10px, 2.2vh, 22px);
+      text-align: center;
+      font-size: clamp(11px, 1.35vw, 13px);
+      letter-spacing: 0.22em;
+      text-transform: lowercase;
+      color: rgba(238, 228, 218, 0.58);
+      text-shadow: 0 0 14px rgba(255, 185, 210, 0.28);
+      pointer-events: none;
+      user-select: none;
+      padding: 0 16px;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="bouquet" aria-label="A typographic bouquet of roses, lilies, leaves, wrapping paper, and a blue morpho butterfly made of repeated words"></canvas>
+  <p class="caption">digital flowers that never wilt</p>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.getElementById("bouquet");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      // Offscreen buffer for the static bouquet grid so 60fps butterfly + sparkles stay silky smooth.
+      const staticCanvas = document.createElement("canvas");
+      const staticCtx = staticCanvas.getContext("2d");
+
+      // Virtual artboard dimensions (width x height).
+      const ART_W = 1000;
+      const ART_H = 1240;
+
+      // Utility helpers.
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+
+      // Interpolate a dark-to-light RGB color ramp using brightness t in [0, 1].
+      function sampleRamp(ramp, t) {
+        const clamped = clamp(t, 0, 1);
+        const scaled = clamped * (ramp.length - 1);
+        const i = Math.min(ramp.length - 2, Math.floor(scaled));
+        const f = scaled - i;
+        const c0 = ramp[i];
+        const c1 = ramp[i + 1];
+        const r = Math.round(c0[0] + (c1[0] - c0[0]) * f);
+        const g = Math.round(c0[1] + (c1[1] - c0[1]) * f);
+        const b = Math.round(c0[2] + (c1[2] - c0[2]) * f);
+        return `rgb(${r},${g},${b})`;
+      }
+
+      // Color ramps (dark -> light), tuned for luminous depth against a dark backdrop.
+      const RAMPS = {
+        crimsonRose: [
+          [56, 6, 20],
+          [134, 16, 44],
+          [206, 32, 68],
+          [246, 78, 108],
+          [255, 152, 174],
+          [255, 218, 226]
+        ],
+        velvetRedRose: [
+          [48, 6, 18],
+          [118, 14, 38],
+          [184, 24, 58],
+          [232, 62, 92],
+          [255, 128, 152],
+          [255, 198, 210]
+        ],
+        pinkRose: [
+          [72, 16, 42],
+          [158, 42, 92],
+          [224, 84, 140],
+          [252, 142, 184],
+          [255, 196, 220],
+          [255, 238, 246]
+        ],
+        blushRose: [
+          [82, 26, 48],
+          [172, 70, 108],
+          [234, 122, 158],
+          [255, 174, 200],
+          [255, 218, 232],
+          [255, 246, 250]
+        ],
+        lilyOuter: [
+          [86, 32, 58],
+          [176, 86, 124],
+          [232, 156, 188],
+          [252, 214, 230],
+          [255, 242, 248],
+          [255, 254, 255]
+        ],
+        lilyInner: [
+          [104, 42, 70],
+          [196, 108, 144],
+          [242, 182, 206],
+          [254, 228, 238],
+          [255, 248, 252],
+          [255, 255, 255]
+        ],
+        lilyGold: [
+          [116, 54, 6],
+          [194, 114, 14],
+          [244, 182, 26],
+          [255, 226, 78],
+          [255, 250, 176]
+        ],
+        leafDeep: [
+          [10, 34, 18],
+          [24, 76, 40],
+          [44, 126, 66],
+          [82, 174, 98],
+          [138, 218, 138]
+        ],
+        leafBright: [
+          [14, 44, 22],
+          [34, 98, 52],
+          [62, 152, 84],
+          [108, 198, 118],
+          [172, 236, 160]
+        ],
+        paperBack: [
+          [40, 26, 15],
+          [80, 54, 33],
+          [128, 92, 58],
+          [172, 132, 90],
+          [208, 172, 128]
+        ],
+        paperFront: [
+          [54, 35, 20],
+          [106, 72, 44],
+          [162, 118, 76],
+          [212, 174, 128],
+          [240, 216, 178],
+          [254, 242, 218]
+        ],
+        morpho: [
+          [6, 12, 32],
+          [12, 44, 118],
+          [22, 106, 228],
+          [52, 180, 255],
+          [138, 224, 255],
+          [224, 248, 255]
+        ],
+        butterflyBody: [
+          [26, 34, 56],
+          [64, 82, 116],
+          [124, 148, 186],
+          [196, 214, 240]
+        ]
+      };
+
+      // =========================================================================
+      // Shape Factories
+      // Every shape defines: { word, ramp, bounds, shade(x, y) -> [0..1] | null }
+      // =========================================================================
+
+      // 1. Rose with spiral petal shading so each bloom looks round and layered
+      function makeRose(cx, cy, radius, ramp, phase = 0) {
+        const pad = radius * 1.12;
+        return {
+          word: "rose",
+          ramp,
+          bounds: { minX: cx - pad, maxX: cx + pad, minY: cy - pad, maxY: cy + pad },
+          shade(x, y) {
+            const dx = x - cx;
+            const dy = y - cy;
+            const r = Math.hypot(dx, dy);
+            const ang = Math.atan2(dy, dx);
+
+            // Organic scalloped outer petal rim.
+            const outerR =
+              radius *
+              (1 +
+                0.055 * Math.sin(ang * 5 + phase) +
+                0.03 * Math.cos(ang * 3 - phase * 0.7));
+            if (r > outerR) return null;
+
+            const rn = r / outerR;
+
+            // Spiral petal coordinate: tightly wound at the bud, opening gracefully outward.
+            const wobble =
+              0.13 * Math.sin(ang * 5 + rn * 6.0 + phase) +
+              0.06 * Math.cos(ang * 3 - rn * 3.6 + phase);
+            const spiral = Math.pow(rn, 0.78) * 3.8 + (ang + phase) / (Math.PI * 2) + wobble;
+            const frac = spiral - Math.floor(spiral);
+
+            // Each petal layer climbs from deep crease (0) to bright curled rim (~0.84).
+            const petal =
+              frac < 0.84
+                ? Math.pow(frac / 0.84, 1.3)
+                : 1.0 - ((frac - 0.84) / 0.16) * 0.44;
+
+            // 3D spherical lighting from upper-left.
+            const nx = dx / outerR;
+            const ny = dy / outerR;
+            const nz = Math.sqrt(Math.max(0, 1 - rn * rn));
+            const ndotl = clamp(nx * -0.32 + ny * -0.44 + nz * 0.84, 0, 1);
+
+            // Tight shadowed bud core + crisp outer petal rim separation.
+            const core = 0.4 + 0.6 * smoothstep(0.0, 0.28, rn);
+            const rim = 1.0 - 0.22 * Math.pow(rn, 3.6);
+            const catchlight = Math.pow(petal, 3.5) * ndotl * 0.28;
+
+            const v = (0.2 + 0.8 * petal) * (0.46 + 0.54 * ndotl) * core * rim + catchlight;
+            return clamp(v * 1.16, 0.1, 1.0);
+          }
+        };
+      }
+
+      // 2. Lily with 6 distinct pointed petals ("bloom" & "lily") + golden center
+      function makeLilyPetal(cx, cy, angle, length, maxW, word, ramp, isInner) {
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const pad = length + maxW;
+
+        const dirLight = 0.8 + 0.2 * clamp(-cosA * 0.4 - sinA * 0.6 + 0.55, 0, 1);
+
+        return {
+          word,
+          ramp,
+          bounds: { minX: cx - pad, maxX: cx + pad, minY: cy - pad, maxY: cy + pad },
+          shade(x, y) {
+            const dx = x - cx;
+            const dy = y - cy;
+            const u = dx * cosA + dy * sinA;
+            const v = -dx * sinA + dy * cosA;
+            const t = u / length;
+            if (t < 0.04 || t > 1.0) return null;
+
+            // Slender, pointed 6-star lily petal profile with clean separation between petals.
+            const halfW = maxW * Math.sin(Math.PI * Math.pow(t, 0.8)) * (1 - 0.16 * t);
+            if (Math.abs(v) > halfW) return null;
+
+            const vn = Math.abs(v) / (halfW + 1e-4);
+
+            // Pinkish blush near throat & midrib, luminous white across outer blades and tips.
+            const throatBlush = smoothstep(0.06, 0.44, t);
+            const midribPink = Math.exp(-vn * vn * 14) * (1 - 0.32 * t) * 0.36;
+            const edgeContour = 1 - 0.26 * Math.pow(vn, 3.0);
+            const silkSheen = Math.sin(vn * Math.PI * 0.85) * 0.18;
+
+            const base = (0.38 + 0.62 * throatBlush - midribPink + silkSheen) * edgeContour;
+            const boost = isInner ? 1.06 : 0.94;
+            return clamp(base * dirLight * boost, 0.12, 1.0);
+          }
+        };
+      }
+
+      function makeLilyCenter(cx, cy, radius, rot) {
+        const pad = radius * 1.5;
+        return {
+          word: "bloom",
+          ramp: RAMPS.lilyGold,
+          bounds: { minX: cx - pad, maxX: cx + pad, minY: cy - pad, maxY: cy + pad },
+          shade(x, y) {
+            const dx = x - cx;
+            const dy = y - cy;
+            const r = Math.hypot(dx, dy);
+            if (r > pad) return null;
+
+            // Warm golden throat core.
+            const coreR = radius * 0.62;
+            if (r <= coreR) {
+              const rn = r / coreR;
+              const v = 0.98 - 0.42 * rn * rn + 0.1 * Math.sin(Math.atan2(dy, dx) * 6 + rot);
+              return clamp(v, 0.32, 1.0);
+            }
+
+            // 6 radiating golden stamens with oval anthers.
+            const ang = Math.atan2(dy, dx) - rot;
+            const sector = Math.PI / 3;
+            const rel = (((ang % sector) + sector) % sector) - sector * 0.5;
+            const perp = Math.abs(Math.sin(rel)) * r;
+
+            if (r <= radius * 1.15 && perp <= radius * 0.12) {
+              return clamp(0.68 + 0.28 * (r / radius), 0.35, 0.98);
+            }
+
+            const antherDist = Math.hypot(r - radius * 1.15, perp * 1.4);
+            if (antherDist <= radius * 0.3) {
+              const an = antherDist / (radius * 0.3);
+              return clamp(1.0 - 0.4 * an * an, 0.4, 1.0);
+            }
+
+            return null;
+          }
+        };
+      }
+
+      function makeLily(cx, cy, size, rot) {
+        const shapes = [];
+        // 3 outer petals ("bloom")
+        for (let i = 0; i < 3; i++) {
+          const a = rot + (i * Math.PI * 2) / 3;
+          shapes.push(
+            makeLilyPetal(cx, cy, a, size, size * 0.23, "bloom", RAMPS.lilyOuter, false)
+          );
+        }
+        // 3 inner petals ("lily") rotated 60 degrees
+        for (let i = 0; i < 3; i++) {
+          const a = rot + Math.PI / 3 + (i * Math.PI * 2) / 3;
+          shapes.push(
+            makeLilyPetal(cx, cy, a, size * 0.94, size * 0.22, "lily", RAMPS.lilyInner, true)
+          );
+        }
+        // Golden center on top
+        shapes.push(makeLilyCenter(cx, cy, size * 0.23, rot + Math.PI / 6));
+        return shapes;
+      }
+
+      // 3. Green leaf ("leaf")
+      function makeLeaf(x0, y0, angle, length, width, bend, ramp) {
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const pad = length + width + Math.abs(bend) * length;
+
+        return {
+          word: "leaf",
+          ramp,
+          bounds: { minX: x0 - pad, maxX: x0 + pad, minY: y0 - pad, maxY: y0 + pad },
+          shade(x, y) {
+            const dx = x - x0;
+            const dy = y - y0;
+            const u = dx * cosA + dy * sinA;
+            const v = -dx * sinA + dy * cosA;
+            const t = u / length;
+            if (t < 0 || t > 1) return null;
+
+            const curve = bend * length * Math.sin(Math.PI * t);
+            const vc = v - curve;
+            const halfW = width * 0.5 * Math.sin(Math.PI * Math.pow(t, 0.76));
+            if (Math.abs(vc) > halfW) return null;
+
+            const vn = Math.abs(vc) / (halfW + 1e-4);
+
+            // Central midrib + diagonal veins + folded 3D side lighting.
+            const midrib = Math.exp(-vn * vn * 40) * 0.26;
+            const sideVeins = 0.08 * Math.sin((t * 8.5 - vn * 2.6) * Math.PI);
+            const sideLight = vc >= 0 ? 0.13 : -0.07;
+            const baseToTip = 0.34 + 0.56 * smoothstep(0.0, 0.72, t) - 0.14 * Math.pow(t, 3);
+            const edgeShade = 1 - 0.2 * Math.pow(vn, 2.5);
+
+            return clamp((baseToTip + midrib + sideVeins + sideLight) * edgeShade, 0.1, 1.0);
+          }
+        };
+      }
+
+      // 4. Wrapping-paper cone ("paper") — back flare + front cone with vertical fold stripes
+      function makeBackPaper(cx, yTop, yBot) {
+        return {
+          word: "paper",
+          ramp: RAMPS.paperBack,
+          bounds: { minX: cx - 320, maxX: cx + 320, minY: yTop - 30, maxY: yBot + 10 },
+          shade(x, y) {
+            if (y < yTop - 25 || y > yBot) return null;
+            const ty = clamp((y - yTop) / (yBot - yTop), 0, 1);
+
+            const halfW = 285 * (1 - 0.42 * ty);
+            const dx = x - cx;
+            if (Math.abs(dx) > halfW) return null;
+
+            const sx = dx / (halfW + 1e-4);
+            const topEdge =
+              yTop + 56 * Math.exp(-sx * sx * 3.5) + 22 * Math.max(0, Math.abs(sx) - 0.72) * 3;
+            if (y < topEdge) return null;
+
+            const pleat = 0.5 + 0.5 * Math.cos(sx * Math.PI * 6.5);
+            const stripe = 0.24 + 0.44 * Math.pow(pleat, 1.2);
+            const depthShade = 0.68 + 0.32 * (1 - ty * 0.5) - 0.2 * Math.abs(sx);
+
+            return clamp(stripe * depthShade, 0.1, 0.8);
+          }
+        };
+      }
+
+      function makeFrontPaperCone(cx, yTop, yBot) {
+        return {
+          word: "paper",
+          ramp: RAMPS.paperFront,
+          bounds: { minX: cx - 250, maxX: cx + 250, minY: yTop - 15, maxY: yBot + 10 },
+          shade(x, y) {
+            if (y < yTop - 10 || y > yBot) return null;
+            const ty = (y - yTop) / (yBot - yTop);
+            if (ty < 0 || ty > 1) return null;
+
+            const taper = 1 - 0.86 * Math.pow(ty, 0.9);
+            const cinch = 1 - 0.06 * Math.exp(-Math.pow((ty - 0.76) / 0.11, 2));
+            const halfW = 226 * taper * cinch;
+            const dx = x - cx;
+            if (Math.abs(dx) > halfW) return null;
+
+            const sx = dx / (halfW + 1e-4);
+
+            // Folded V-overlap top edge.
+            const leftEdge = yTop + 54 * smoothstep(-1.0, 0.18, sx);
+            const rightEdge = yTop + 46 * smoothstep(1.0, -0.15, sx);
+            const topEdge = Math.min(leftEdge, rightEdge);
+            if (y < topEdge) return null;
+
+            // Vertical fold stripes fanning smoothly toward the cone apex.
+            const foldPhase = sx * Math.PI * 7.0;
+            const primaryFold = 0.5 + 0.5 * Math.cos(foldPhase);
+            const crispCrease = Math.pow(primaryFold, 1.5);
+            const fineGrain = 0.05 * Math.cos(sx * Math.PI * 21.0);
+
+            // Cylindrical 3D lighting from upper-left.
+            const cyl = 0.46 + 0.54 * clamp(Math.cos((sx + 0.22) * 1.25), 0, 1);
+
+            // Diagonal overlap seam shadow.
+            const seamX = -0.12 + 0.34 * ty;
+            const seamDist = Math.abs(sx - seamX);
+            const seamShadow = seamDist < 0.06 ? 0.7 + 0.3 * (seamDist / 0.06) : 1.0;
+
+            // Cinched ribbon-grip shadow band.
+            const tieBand = 1.0 - 0.22 * Math.exp(-Math.pow((ty - 0.76) / 0.045, 2));
+
+            // Soft shadow right under the flower rim.
+            const rimShadow = 0.84 + 0.16 * smoothstep(topEdge, topEdge + 34, y);
+
+            const v =
+              (0.36 + 0.64 * crispCrease + fineGrain) * cyl * seamShadow * tieBand * rimShadow;
+            return clamp(v * 1.08, 0.08, 1.0);
+          }
+        };
+      }
+
+      // 5. Blue Morpho Butterfly (4 wings "morpho", body "fly")
+      function makeButterflyShapes(cx, cy, tilt, flap, time) {
+        const cosT = Math.cos(tilt);
+        const sinT = Math.sin(tilt);
+        const wingScaleX = Math.max(0.32, flap);
+        const shimmer = 0.07 * Math.sin(time * 2.5);
+
+        function toLocal(x, y) {
+          const dx = x - cx;
+          const dy = y - cy;
+          return {
+            lx: dx * cosT + dy * sinT,
+            ly: -dx * sinT + dy * cosT
+          };
+        }
+
+        const boundR = 140;
+        const bounds = {
+          minX: cx - boundR,
+          maxX: cx + boundR,
+          minY: cy - boundR,
+          maxY: cy + boundR
+        };
+
+        function makeWing(side, isFore) {
+          return {
+            word: "morpho",
+            ramp: RAMPS.morpho,
+            bounds,
+            shade(x, y) {
+              const { lx, ly } = toLocal(x, y);
+              const wx = (lx * side) / wingScaleX;
+              if (wx < 4) return null;
+
+              let normDist;
+              let veinAng;
+
+              if (isFore) {
+                // Iconic sweeping upper Morpho forewing rotated gracefully upward-outward.
+                const cosW = 0.90;
+                const sinW = -0.43; // sweeps upward as wx increases
+                const ux = (wx - 50) * cosW - (ly + 18) * sinW;
+                const uy = (wx - 50) * sinW + (ly + 18) * cosW;
+                const rx = 54;
+                const ry = 31;
+                const a = Math.atan2(uy, ux);
+                // Slightly pointed wingtip at outer upper corner.
+                const shapeMod = 1 + 0.08 * Math.cos(a - 0.25) + 0.05 * Math.cos(a * 3);
+                normDist = Math.hypot(ux / rx, uy / ry) / shapeMod;
+                veinAng = Math.atan2(ly + 12, wx);
+              } else {
+                // Rounded lower Morpho hindwing with delicate scalloped outer edge.
+                const cosW = 0.94;
+                const sinW = 0.34; // sweeps slightly downward-outward
+                const ux = (wx - 34) * cosW - (ly - 22) * sinW;
+                const uy = (wx - 34) * sinW + (ly - 22) * cosW;
+                const rx = 38;
+                const ry = 28;
+                const a = Math.atan2(uy, ux);
+                const scallop = 1 + 0.05 * Math.sin(a * 6 + 0.4);
+                normDist = Math.hypot(ux / rx, uy / ry) / scallop;
+                veinAng = Math.atan2(ly - 8, wx);
+              }
+
+              if (normDist > 1.0) return null;
+
+              const edge = 1.0 - normDist;
+              // Velvety dark border with subtle pale morpho margin spots.
+              if (edge < 0.14) {
+                const spot = Math.pow(Math.max(0, Math.sin(veinAng * 14)), 12) * 0.38;
+                return clamp(0.07 + (edge / 0.14) * 0.14 + spot, 0.05, 0.48);
+              }
+
+              const inner = smoothstep(0.14, 0.3, edge);
+              const veins = 0.11 * Math.pow(Math.abs(Math.sin(veinAng * 7.0)), 0.35);
+              const irid =
+                0.6 +
+                0.36 * Math.sin(edge * Math.PI * 0.9 + (side > 0 ? 0.18 : -0.12)) +
+                shimmer * side;
+              const sideLit = side < 0 ? 1.05 : 0.95;
+              const foreBoost = isFore ? 1.05 : 0.92;
+
+              const v = (0.2 + 0.8 * inner) * (irid - (0.11 - veins)) * sideLit * foreBoost;
+              return clamp(v, 0.06, 1.0);
+            }
+          };
+        }
+
+        const body = {
+          word: "fly",
+          ramp: RAMPS.butterflyBody,
+          bounds,
+          shade(x, y) {
+            const { lx, ly } = toLocal(x, y);
+            if (ly < -32 || ly > 44) return null;
+            const t = (ly + 32) / 76;
+            const halfW =
+              3.8 + 5.8 * Math.sin(Math.PI * Math.pow(t, 0.7)) * (t < 0.42 ? 1.18 : 0.82);
+            if (Math.abs(lx) > halfW) return null;
+            const nx = lx / (halfW + 1e-4);
+            const cyl = Math.sqrt(Math.max(0, 1 - nx * nx));
+            return clamp(0.32 + 0.68 * cyl * (0.88 - 0.22 * nx), 0.16, 1.0);
+          }
+        };
+
+        return [
+          makeWing(-1, false),
+          makeWing(1, false),
+          makeWing(-1, true),
+          makeWing(1, true),
+          body
+        ];
+      }
+
+      // =========================================================================
+      // Compose the Bouquet (back-to-front painter's order)
+      // =========================================================================
+      function buildStaticShapes() {
+        const shapes = [];
+
+        // 1. Back wrapping-paper flare
+        shapes.push(makeBackPaper(500, 485, 800));
+
+        // 2. Back foliage leaves radiating gracefully around the bouquet
+        const backLeaves = [
+          [380, 500, -2.55, 220, 72, 0.14, RAMPS.leafDeep],
+          [420, 430, -2.14, 210, 66, -0.10, RAMPS.leafDeep],
+          [500, 395, -1.62, 185, 62, 0.08, RAMPS.leafDeep],
+          [578, 425, -1.00, 200, 64, -0.12, RAMPS.leafDeep],
+          [625, 495, -0.58, 220, 70, 0.12, RAMPS.leafDeep],
+          [318, 600, -2.85, 210, 68, -0.15, RAMPS.leafDeep],
+          [676, 590, -0.24, 212, 68, 0.15, RAMPS.leafDeep],
+          [340, 682, 2.75, 186, 62, 0.14, RAMPS.leafBright],
+          [660, 678, 0.36, 186, 62, -0.14, RAMPS.leafBright]
+        ];
+        for (const l of backLeaves) shapes.push(makeLeaf(...l));
+
+        // 3. Upper & outer roses
+        shapes.push(makeRose(476, 355, 64, RAMPS.pinkRose, 0.6));
+        shapes.push(makeRose(362, 432, 76, RAMPS.velvetRedRose, 1.8));
+        shapes.push(makeRose(592, 408, 74, RAMPS.blushRose, 2.9));
+        shapes.push(makeRose(712, 478, 62, RAMPS.pinkRose, 4.1));
+
+        // 4. Upper lilies (6 distinct petals each, "bloom" + "lily" + golden center)
+        shapes.push(...makeLily(284, 376, 114, -0.34));
+        shapes.push(...makeLily(690, 372, 110, 0.32));
+
+        // 5. Mid-layer bright leaves tucked between blooms
+        const midLeaves = [
+          [435, 555, -2.42, 152, 50, 0.10, RAMPS.leafBright],
+          [565, 545, -0.68, 152, 50, -0.10, RAMPS.leafBright],
+          [395, 688, -2.92, 146, 48, -0.08, RAMPS.leafBright],
+          [605, 688, -0.22, 146, 48, 0.08, RAMPS.leafBright]
+        ];
+        for (const l of midLeaves) shapes.push(makeLeaf(...l));
+
+        // 6. Mid & foreground roses
+        shapes.push(makeRose(292, 550, 74, RAMPS.blushRose, 3.4));
+        shapes.push(makeRose(668, 552, 78, RAMPS.velvetRedRose, 0.9));
+        shapes.push(makeRose(496, 514, 90, RAMPS.crimsonRose, 2.2)); // Center hero rose
+        shapes.push(makeRose(412, 642, 74, RAMPS.pinkRose, 5.1));
+        shapes.push(makeRose(578, 640, 76, RAMPS.crimsonRose, 1.3));
+
+        // 7. Lower foreground lilies framing the top of the paper cone
+        shapes.push(...makeLily(314, 658, 102, -0.18));
+        shapes.push(...makeLily(674, 652, 98, 0.44));
+
+        // 8. Front wrapping-paper cone ("paper")
+        shapes.push(makeFrontPaperCone(500, 690, 1172));
+
+        return shapes;
+      }
+
+      const staticShapes = buildStaticShapes();
+
+      // =========================================================================
+      // Background Sparkles
+      // =========================================================================
+      const sparkles = [];
+      {
+        let seed = 42197;
+        const rand = () => {
+          seed = (seed * 1664525 + 1013904223) >>> 0;
+          return seed / 4294967296;
+        };
+
+        for (let i = 0; i < 72; i++) {
+          sparkles.push({
+            nx: rand(),
+            ny: rand(),
+            size: 1.0 + rand() * 2.5,
+            phase: rand() * Math.PI * 2,
+            speed: 0.7 + rand() * 1.9,
+            hue:
+              rand() < 0.35
+                ? "210, 232, 255"
+                : rand() < 0.7
+                  ? "255, 224, 236"
+                  : "255, 240, 200",
+            isCross: rand() < 0.42
+          });
+        }
+      }
+
+      // =========================================================================
+      // Layout & Monospace Grid Metrics
+      // =========================================================================
+      let viewW = 0;
+      let viewH = 0;
+      let dpr = 1;
+      let artScale = 1;
+      let artOffsetX = 0;
+      let artOffsetY = 0;
+      let fontSize = 6.5;
+      let cellW = 3.9;
+      let cellH = 5.4;
+      let cols = 0;
+      let rows = 0;
+
+      function artToScreen(ax, ay) {
+        return {
+          sx: ax * artScale + artOffsetX,
+          sy: ay * artScale + artOffsetY
+        };
+      }
+
+      // Core typographic grid renderer:
+      // Walks the monospace grid, finds the topmost shape containing each cell center,
+      // and draws the next letter of that shape's word colored by its ramp & shading value.
+      function renderShapeGrid(targetCtx, shapes, colStart, colEnd, rowStart, rowEnd) {
+        targetCtx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace`;
+        targetCtx.textAlign = "center";
+        targetCtx.textBaseline = "middle";
+
+        const c0 = Math.max(0, colStart);
+        const c1 = Math.min(cols - 1, colEnd);
+        const r0 = Math.max(0, rowStart);
+        const r1 = Math.min(rows - 1, rowEnd);
+
+        const cursors = new Int32Array(shapes.length);
+
+        for (let r = r0; r <= r1; r++) {
+          const sy = (r + 0.5) * cellH;
+          const ay = (sy - artOffsetY) / artScale;
+
+          for (let i = 0; i < shapes.length; i++) {
+            cursors[i] = (r * 2) % shapes[i].word.length;
+          }
+
+          for (let c = c0; c <= c1; c++) {
+            const sx = (c + 0.5) * cellW;
+            const ax = (sx - artOffsetX) / artScale;
+
+            for (let i = shapes.length - 1; i >= 0; i--) {
+              const s = shapes[i];
+              const b = s.bounds;
+              if (ax < b.minX || ax > b.maxX || ay < b.minY || ay > b.maxY) continue;
+
+              const brightness = s.shade(ax, ay);
+              if (brightness !== null) {
+                const idx = cursors[i];
+                const ch = s.word[idx];
+                cursors[i] = (idx + 1) % s.word.length;
+
+                targetCtx.fillStyle = sampleRamp(s.ramp, brightness);
+                targetCtx.fillText(ch, sx, sy);
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      function layoutAndRenderStatic() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        staticCanvas.width = canvas.width;
+        staticCanvas.height = canvas.height;
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        staticCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const captionPad = 42;
+        const availW = viewW * 0.94;
+        const availH = Math.max(200, viewH - captionPad) * 0.94;
+        artScale = Math.min(availW / ART_W, availH / ART_H);
+
+        artOffsetX = (viewW - ART_W * artScale) * 0.5;
+        artOffsetY = (viewH - captionPad - ART_H * artScale) * 0.5 + 2;
+
+        // Dense, sharp monospace character grid: reads clearly as shaded flowers from afar
+        // and spells crisp words when zoomed in, on both mobile and desktop.
+        fontSize = clamp(7.8 * artScale, 4.2, 7.8);
+        cellW = fontSize * 0.60;
+        cellH = fontSize * 0.82;
+        cols = Math.ceil(viewW / cellW);
+        rows = Math.ceil(viewH / cellH);
+
+        staticCtx.clearRect(0, 0, viewW, viewH);
+
+        const topLeft = artToScreen(80, 220);
+        const botRight = artToScreen(920, 1190);
+        renderShapeGrid(
+          staticCtx,
+          staticShapes,
+          Math.floor(topLeft.sx / cellW) - 1,
+          Math.ceil(botRight.sx / cellW) + 1,
+          Math.floor(topLeft.sy / cellH) - 1,
+          Math.ceil(botRight.sy / cellH) + 1
+        );
+      }
+
+      // =========================================================================
+      // Background Glow + Twinkling Sparkles + Animated Butterfly Loop
+      // =========================================================================
+      function drawBackgroundAndGlow(time) {
+        const bgGrad = ctx.createRadialGradient(
+          viewW * 0.5,
+          viewH * 0.45,
+          20,
+          viewW * 0.5,
+          viewH * 0.5,
+          Math.max(viewW, viewH) * 0.78
+        );
+        bgGrad.addColorStop(0, "#130d1a");
+        bgGrad.addColorStop(0.55, "#09070e");
+        bgGrad.addColorStop(1, "#040307");
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Soft warm floral glow behind the bouquet.
+        const bouquetCenter = artToScreen(500, 555);
+        const glowR = 470 * artScale * (1 + 0.025 * Math.sin(time * 0.8));
+        const flowerGlow = ctx.createRadialGradient(
+          bouquetCenter.sx,
+          bouquetCenter.sy,
+          glowR * 0.08,
+          bouquetCenter.sx,
+          bouquetCenter.sy,
+          glowR
+        );
+        flowerGlow.addColorStop(0, "rgba(224, 68, 124, 0.24)");
+        flowerGlow.addColorStop(0.42, "rgba(156, 46, 98, 0.12)");
+        flowerGlow.addColorStop(0.75, "rgba(72, 32, 66, 0.045)");
+        flowerGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = flowerGlow;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Subtle warm cream aura around the wrapping paper cone.
+        const coneCenter = artToScreen(500, 900);
+        const coneR = 260 * artScale;
+        const coneGlow = ctx.createRadialGradient(
+          coneCenter.sx,
+          coneCenter.sy,
+          10,
+          coneCenter.sx,
+          coneCenter.sy,
+          coneR
+        );
+        coneGlow.addColorStop(0, "rgba(218, 174, 122, 0.10)");
+        coneGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = coneGlow;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Soft blue aura around the hovering morpho butterfly.
+        const bflyCenter = artToScreen(638, 146 + Math.sin(time * 1.45) * 6);
+        const bflyR = 185 * artScale;
+        const bflyGlow = ctx.createRadialGradient(
+          bflyCenter.sx,
+          bflyCenter.sy,
+          6,
+          bflyCenter.sx,
+          bflyCenter.sy,
+          bflyR
+        );
+        bflyGlow.addColorStop(0, "rgba(56, 184, 255, 0.21)");
+        bflyGlow.addColorStop(0.55, "rgba(28, 108, 232, 0.07)");
+        bflyGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = bflyGlow;
+        ctx.fillRect(0, 0, viewW, viewH);
+      }
+
+      function drawSparkles(time) {
+        for (let i = 0; i < sparkles.length; i++) {
+          const sp = sparkles[i];
+          const twinkle = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(time * sp.speed + sp.phase));
+          const alpha = (0.14 + 0.44 * twinkle) * (sp.isCross ? 1.0 : 0.75);
+          const x = sp.nx * viewW;
+          const y = sp.ny * viewH;
+          const r = sp.size * (0.75 + 0.35 * twinkle);
+
+          ctx.fillStyle = `rgba(${sp.hue}, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (sp.isCross && twinkle > 0.45) {
+            const arm = r * 2.4;
+            ctx.strokeStyle = `rgba(${sp.hue}, ${(alpha * 0.65).toFixed(3)})`;
+            ctx.lineWidth = 0.75;
+            ctx.beginPath();
+            ctx.moveTo(x - arm, y);
+            ctx.lineTo(x + arm, y);
+            ctx.moveTo(x, y - arm);
+            ctx.lineTo(x, y + arm);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawAnimatedButterfly(time) {
+        const flap = 0.46 + 0.54 * (0.5 + 0.5 * Math.cos(time * 2.6));
+        const bx = 638 + Math.cos(time * 1.05) * 4.5;
+        const by = 146 + Math.sin(time * 1.45) * 6.5;
+        const tilt = -0.32 + Math.sin(time * 1.1) * 0.04;
+
+        const bflyShapes = makeButterflyShapes(bx, by, tilt, flap, time);
+
+        const tl = artToScreen(bx - 145, by - 145);
+        const br = artToScreen(bx + 145, by + 145);
+
+        renderShapeGrid(
+          ctx,
+          bflyShapes,
+          Math.floor(tl.sx / cellW) - 1,
+          Math.ceil(br.sx / cellW) + 1,
+          Math.floor(tl.sy / cellH) - 1,
+          Math.ceil(br.sy / cellH) + 1
+        );
+      }
+
+      const startTime = performance.now();
+      function frame(now) {
+        const time = (now - startTime) * 0.001;
+
+        drawBackgroundAndGlow(time);
+        drawSparkles(time);
+        ctx.drawImage(staticCanvas, 0, 0, viewW, viewH);
+        drawAnimatedButterfly(time);
+
+        requestAnimationFrame(frame);
+      }
+
+      let resizeTimer = null;
+      window.addEventListener("resize", () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(layoutAndRenderStatic, 90);
+      });
+
+      layoutAndRenderStatic();
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>

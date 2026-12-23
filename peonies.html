@@ -1,0 +1,1162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>ASCII Peony Bouquet</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23d89aa8'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%23f4d8dc'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23fff8f5'/%3E%3C/svg%3E" />
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000000;
+      color: #d8cfc4;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      background: #000000;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene" aria-label="Animated ASCII-art bouquet of seven cream and blush-pink peonies, eucalyptus leaves, tan kraft-paper cone and bow, drifting petals, sparkles, and scrolling Python code"></canvas>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const canvas = document.getElementById("scene");
+      const ctx = canvas.getContext("2d", { alpha: false });
+
+      // Virtual portrait-friendly artboard coordinates.
+      const ART_W = 1000;
+      const ART_H = 1320;
+
+      // Golden angle in radians (137.507764 degrees).
+      const GOLDEN_ANGLE = 137.507764 * (Math.PI / 180);
+
+      // Monospace ASCII density ramp ordered from sparse/dark to dense/bright.
+      const ASCII_CHARS = " .,:;-~=+*xo#%@M";
+      const MONO_FONT =
+        'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
+
+      // Utility helpers.
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const smoothstep = (e0, e1, x) => {
+        const t = clamp((x - e0) / (e1 - e0), 0, 1);
+        return t * t * (3 - 2 * t);
+      };
+      const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+      const easeInOutCubic = (t) => {
+        const c = clamp(t, 0, 1);
+        return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+      };
+
+      // Deterministic PRNG so layout & sparkles are balanced every run.
+      function createRng(seed) {
+        let s = seed >>> 0;
+        return () => {
+          s = (s * 1664525 + 1013904223) >>> 0;
+          return s / 4294967296;
+        };
+      }
+
+      // Interpolate a dark-to-light RGB ramp at brightness t in [0, 1].
+      function sampleRamp(ramp, t) {
+        const c = clamp(t, 0, 1);
+        const scaled = c * (ramp.length - 1);
+        const i = Math.min(ramp.length - 2, Math.floor(scaled));
+        const f = scaled - i;
+        const a = ramp[i];
+        const b = ramp[i + 1];
+        const r = Math.round(a[0] + (b[0] - a[0]) * f);
+        const g = Math.round(a[1] + (b[1] - a[1]) * f);
+        const bl = Math.round(a[2] + (b[2] - a[2]) * f);
+        return `rgb(${r},${g},${bl})`;
+      }
+
+      // Map brightness [0..1] to an ASCII character whose visual density matches the tone.
+      function pickAsciiChar(brightness, jitter = 0) {
+        const idx = clamp(
+          Math.floor((brightness + jitter) * (ASCII_CHARS.length - 1) + 0.5),
+          1,
+          ASCII_CHARS.length - 1
+        );
+        return ASCII_CHARS[idx];
+      }
+
+      // =========================================================================
+      // Color Ramps (dark -> light)
+      // =========================================================================
+      const RAMPS = {
+        peonyIvory: [
+          [74, 52, 50],
+          [134, 106, 98],
+          [190, 166, 154],
+          [230, 212, 198],
+          [248, 238, 226],
+          [255, 252, 246]
+        ],
+        peonyBlush: [
+          [86, 44, 56],
+          [154, 88, 104],
+          [208, 142, 158],
+          [238, 192, 202],
+          [252, 226, 232],
+          [255, 245, 248]
+        ],
+        peonyCreamPink: [
+          [80, 48, 52],
+          [146, 98, 98],
+          [202, 156, 150],
+          [236, 202, 194],
+          [250, 232, 222],
+          [255, 248, 242]
+        ],
+        peonyBud: [
+          [88, 40, 54],
+          [158, 82, 102],
+          [214, 134, 152],
+          [244, 188, 200],
+          [255, 228, 234]
+        ],
+        stem: [
+          [20, 48, 34],
+          [42, 86, 62],
+          [74, 126, 96],
+          [116, 168, 136]
+        ],
+        eucalyptus: [
+          [26, 56, 50],
+          [54, 98, 88],
+          [92, 144, 132],
+          [138, 186, 174],
+          [188, 224, 214]
+        ],
+        eucalyptusLight: [
+          [34, 66, 60],
+          [68, 114, 104],
+          [112, 162, 150],
+          [158, 202, 190],
+          [206, 236, 226]
+        ],
+        kraftBack: [
+          [34, 22, 14],
+          [72, 50, 32],
+          [114, 82, 54],
+          [156, 118, 82],
+          [194, 156, 118]
+        ],
+        kraftFront: [
+          [44, 28, 16],
+          [90, 62, 38],
+          [142, 102, 66],
+          [188, 146, 104],
+          [222, 188, 146],
+          [244, 220, 186]
+        ],
+        bowRibbon: [
+          [66, 44, 26],
+          [124, 88, 56],
+          [180, 138, 96],
+          [222, 186, 142],
+          [246, 222, 186],
+          [255, 244, 224]
+        ]
+      };
+
+      // =========================================================================
+      // Scrolling Background Python Code
+      // =========================================================================
+      const PYTHON_CODE_LINES = [
+        "# botanical phyllotaxis — ascii peony bouquet",
+        "import numpy as np",
+        "from dataclasses import dataclass",
+        "",
+        "GOLDEN_ANGLE = 137.507764  # degrees between successive petals",
+        "DENSITY_RAMP = ' .,:;-~=+*xo#%@M'",
+        "",
+        "@dataclass",
+        "class PetalShape:",
+        "    theta: float",
+        "    radius: float",
+        "    length: float",
+        "    width: float",
+        "    ruffle_phase: float",
+        "",
+        "def spiral_peony(n_petals=52, c=15.4):",
+        "    # each petal cups the heart, its rim in soft waves",
+        "    petals = []",
+        "    for i in range(n_petals):",
+        "        theta = np.radians(i * 137.5)",
+        "        r = c * np.sqrt(i)",
+        "        t = i / max(1, n_petals - 1)",
+        "        length = 18.0 + 52.0 * (t ** 0.78)",
+        "        width  = 16.0 + 44.0 * (t ** 0.82)",
+        "        petals.append(PetalShape(theta, r, length, width, i * 1.7))",
+        "    return petals",
+        "",
+        "def shade_petal(u, v, t, light_dir=(-0.38, -0.52)):",
+        "    # inner petals darken in self-shadow; ruffled rims catch light",
+        "    cup = 0.28 + 0.72 * (u ** 1.25)",
+        "    wave = 0.08 * np.sin(v * np.pi * 3.0 + t * 9.0)",
+        "    rim_glow = np.clip((u - 0.74) / 0.26, 0.0, 1.0) ** 2",
+        "    depth = 0.42 + 0.58 * t",
+        "    return np.clip((cup + wave) * depth + 0.28 * rim_glow, 0.05, 1.0)",
+        "",
+        "def eucalyptus_sprig(stem_curve, pairs=5):",
+        "    # round sage leaves fill the quiet spaces between blooms",
+        "    leaves = []",
+        "    for k in range(pairs):",
+        "        s = (k + 0.6) / (pairs + 0.5)",
+        "        pt, tangent = stem_curve.sample(s)",
+        "        leaves.append((pt, tangent + 0.65))",
+        "        leaves.append((pt, tangent - 0.65))",
+        "    return leaves",
+        "",
+        "def render_ascii_scanline(shapes, grid_w, grid_h):",
+        "    for row in range(grid_h):",
+        "        for col in range(grid_w):",
+        "            val = sample_topmost_shape(shapes, col, row)",
+        "            if val is not None:",
+        "                glyph = DENSITY_RAMP[int(val * 15)]",
+        "                emit(col, row, glyph, val)"
+      ];
+
+      // =========================================================================
+      // Shape Factories
+      // Every shape defines: { ramp, bounds, shade(x, y) -> [0..1] | null }
+      // =========================================================================
+
+      // Single ruffled, cupped peony petal positioned on a golden-angle spiral.
+      function makePeonyPetal(cx, cy, index, total, maxRadius, ramp, flowerPhase) {
+        const p = total > 1 ? index / (total - 1) : 1; // 0 = center, 1 = outer
+        const theta = index * GOLDEN_ANGLE + flowerPhase;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+
+        // r = c * sqrt(i): spiral attachment point radiating from flower center.
+        const c = (maxRadius * 0.52) / Math.sqrt(Math.max(1, total - 1));
+        const attachR = c * Math.sqrt(index);
+        const bx = cx + cosT * attachR;
+        const by = cy + sinT * attachR;
+
+        // Petals grow larger and broader toward the outside.
+        const length = maxRadius * (0.20 + 0.46 * Math.pow(p, 0.72));
+        const maxW = maxRadius * (0.18 + 0.36 * Math.pow(p, 0.78));
+        const ruffleFreq = 3.0 + (index % 3);
+        const rufflePhase = index * 1.73 + flowerPhase;
+
+        // Directional illumination from upper-left.
+        const dirLight = 0.74 + 0.26 * clamp(-cosT * 0.48 - sinT * 0.62 + 0.52, 0, 1);
+
+        // Self-shadowing: inner spiral heart is deeper/warmer blush, outer petals catch brighter ivory light.
+        const heartShadow = 0.62 + 0.38 * Math.pow(p, 0.65);
+
+        const pad = length + maxW * 1.1;
+        return {
+          ramp,
+          bounds: { minX: bx - pad, maxX: bx + pad, minY: by - pad, maxY: by + pad },
+          shade(x, y) {
+            const dx = x - bx;
+            const dy = y - by;
+            // Local coordinates: u along petal outward, v perpendicular.
+            const u = dx * cosT + dy * sinT;
+            const v = -dx * sinT + dy * cosT;
+
+            if (u < -length * 0.14 || u > length * 1.12) return null;
+
+            // Normalized lateral coordinate estimate for ruffled outer edge.
+            const tRaw = (u + length * 0.12) / (length * 1.12);
+            if (tRaw <= 0) return null;
+
+            // Broad, rounded peony petal silhouette (widest around t = 0.66).
+            const halfW = maxW * Math.sin(Math.PI * Math.pow(clamp(tRaw, 0, 1), 0.62));
+            if (Math.abs(v) > halfW * 1.05) return null;
+
+            const vn = v / (halfW + 1e-4);
+            // Soft ruffled waves along the outer petal margin.
+            const rimWave =
+              1.0 +
+              0.085 * Math.sin(vn * Math.PI * ruffleFreq + rufflePhase) +
+              0.04 * Math.cos(vn * Math.PI * 2.0 - rufflePhase);
+            const effLen = length * rimWave;
+            const t = (u + length * 0.12) / (effLen + length * 0.12);
+            if (t < 0 || t > 1.0) return null;
+
+            const wAtT = maxW * Math.sin(Math.PI * Math.pow(t, 0.62));
+            if (Math.abs(v) > wAtT) return null;
+
+            const vAbs = Math.abs(v) / (wAtT + 1e-4);
+
+            // Cupping & self-shadowing: velvety rosy base -> soft mid blade -> luminous ruffled rim!
+            const cupBase = 0.34 + 0.66 * Math.pow(t, 1.08);
+            const foldWaves = 0.08 * Math.sin(vn * Math.PI * ruffleFreq + rufflePhase) * t;
+            const rimCatch = Math.pow(smoothstep(0.62, 0.95, t), 1.5) * 0.36;
+            const rimEdgeDip = t > 0.94 ? (1.0 - ((t - 0.94) / 0.06) * 0.34) : 1.0;
+            const sideEdgeShadow = 1.0 - 0.22 * Math.pow(vAbs, 2.8);
+
+            const val =
+              ((cupBase + foldWaves) * heartShadow * dirLight + rimCatch * dirLight) *
+              sideEdgeShadow *
+              rimEdgeDip;
+            return clamp(val, 0.14, 1.0);
+          }
+        };
+      }
+
+      // Slender curved green stem between (x0, y0) and (x1, y1) with quadratic control point.
+      function makeStem(x0, y0, cx, cy, x1, y1, thickness, ramp) {
+        const minX = Math.min(x0, cx, x1) - thickness * 2;
+        const maxX = Math.max(x0, cx, x1) + thickness * 2;
+        const minY = Math.min(y0, cy, y1) - thickness * 2;
+        const maxY = Math.max(y0, cy, y1) + thickness * 2;
+
+        // Pre-sample polyline segments for fast exact distance.
+        const STEPS = 18;
+        const pts = [];
+        for (let i = 0; i <= STEPS; i++) {
+          const t = i / STEPS;
+          const mt = 1 - t;
+          pts.push([
+            mt * mt * x0 + 2 * mt * t * cx + t * t * x1,
+            mt * mt * y0 + 2 * mt * t * cy + t * t * y1
+          ]);
+        }
+
+        return {
+          ramp,
+          bounds: { minX, maxX, minY, maxY },
+          shade(x, y) {
+            let bestD2 = Infinity;
+            let bestT = 0;
+            for (let i = 0; i < STEPS; i++) {
+              const ax = pts[i][0], ay = pts[i][1];
+              const bx = pts[i + 1][0], by = pts[i + 1][1];
+              const abx = bx - ax, aby = by - ay;
+              const ab2 = abx * abx + aby * aby + 1e-6;
+              const proj = clamp(((x - ax) * abx + (y - ay) * aby) / ab2, 0, 1);
+              const px = ax + abx * proj;
+              const py = ay + aby * proj;
+              const d2 = (x - px) * (x - px) + (y - py) * (y - py);
+              if (d2 < bestD2) {
+                bestD2 = d2;
+                bestT = (i + proj) / STEPS;
+              }
+            }
+            const r = thickness * (1.0 - 0.35 * bestT);
+            if (bestD2 > r * r) return null;
+            const d = Math.sqrt(bestD2) / r;
+            const cyl = Math.sqrt(Math.max(0, 1 - d * d));
+            return clamp((0.28 + 0.62 * cyl) * (0.65 + 0.35 * bestT), 0.12, 0.92);
+          }
+        };
+      }
+
+      // Round sage/blue-green eucalyptus leaf (coin-shaped silver-dollar disc).
+      function makeEucalyptusLeaf(cx, cy, rx, ry, angle, ramp) {
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const pad = Math.max(rx, ry) * 1.15;
+        return {
+          ramp,
+          bounds: { minX: cx - pad, maxX: cx + pad, minY: cy - pad, maxY: cy + pad },
+          shade(x, y) {
+            const dx = x - cx;
+            const dy = y - cy;
+            const lx = dx * cosA + dy * sinA;
+            const ly = -dx * sinA + dy * cosA;
+            const nx = lx / rx;
+            const ny = ly / ry;
+            const r2 = nx * nx + ny * ny;
+            if (r2 > 1.0) return null;
+
+            const r = Math.sqrt(r2);
+            // Soft powdery matte shading + delicate center vein + bright sunlit rim.
+            const dome = Math.sqrt(Math.max(0, 1 - r2));
+            const light = clamp(nx * -0.38 + ny * -0.46 + dome * 0.78, 0, 1);
+            const vein = Math.exp(-ny * ny * 38) * (1 - r * 0.5) * 0.16;
+            const rim = 1.0 - 0.22 * Math.pow(r, 3.0);
+            return clamp((0.22 + 0.72 * light + vein) * rim, 0.1, 0.96);
+          }
+        };
+      }
+
+      // Back kraft-paper collar rising behind the bouquet.
+      function makeBackKraftPaper(cx, yTop, yBot) {
+        return {
+          ramp: RAMPS.kraftBack,
+          bounds: { minX: cx - 320, maxX: cx + 320, minY: yTop - 30, maxY: yBot + 10 },
+          shade(x, y) {
+            if (y < yTop - 20 || y > yBot) return null;
+            const ty = clamp((y - yTop) / (yBot - yTop), 0, 1);
+            const halfW = 305 * (1 - 0.44 * ty);
+            const dx = x - cx;
+            if (Math.abs(dx) > halfW) return null;
+
+            const sx = dx / (halfW + 1e-4);
+            // Folded kraft paper collar corners peaking up behind the left and right edges.
+            const topEdge =
+              yTop + 62 * Math.exp(-sx * sx * 3.0) + 28 * Math.max(0, Math.abs(sx) - 0.74) * 2.5;
+            if (y < topEdge) return null;
+
+            const crease = 0.5 + 0.5 * Math.cos(sx * Math.PI * 5.5);
+            const shade = (0.24 + 0.42 * Math.pow(crease, 1.3)) * (0.76 - 0.18 * Math.abs(sx));
+            return clamp(shade, 0.08, 0.72);
+          }
+        };
+      }
+
+      // Front tan kraft-paper cone with overlapping diagonal fold & vertical creases.
+      function makeFrontKraftCone(cx, yTop, yBot) {
+        return {
+          ramp: RAMPS.kraftFront,
+          bounds: { minX: cx - 280, maxX: cx + 280, minY: yTop - 20, maxY: yBot + 10 },
+          shade(x, y) {
+            if (y < yTop - 10 || y > yBot) return null;
+            const ty = (y - yTop) / (yBot - yTop);
+            if (ty < 0 || ty > 1) return null;
+
+            // Classic wrapped bouquet silhouette: wide collar, cinched waist at ty=0.40,
+            // then tapering smoothly down to a neat gathered kraft cone base.
+            const waist = 1 - 0.24 * Math.exp(-Math.pow((ty - 0.38) / 0.14, 2));
+            const taper = 1 - 0.76 * Math.pow(ty, 0.85);
+            const halfW = 248 * taper * waist;
+            const dx = x - cx;
+            if (Math.abs(dx) > halfW) return null;
+
+            const sx = dx / (halfW + 1e-4);
+
+            // Soft overlapping diagonal V-fold at the top rim.
+            const leftRim = yTop + 62 * smoothstep(-1.0, 0.22, sx);
+            const rightRim = yTop + 54 * smoothstep(1.0, -0.18, sx);
+            const topEdge = Math.min(leftRim, rightRim);
+            if (y < topEdge) return null;
+
+            // Vertical kraft-paper fold creases radiating gently along the cone.
+            const pleats = 0.5 + 0.5 * Math.cos(sx * Math.PI * 6.5);
+            const crease = Math.pow(pleats, 1.35);
+            const grain = 0.04 * Math.cos(sx * Math.PI * 19.0 + ty * 4.0);
+
+            // Cylindrical 3D lighting from upper-left.
+            const cyl = 0.42 + 0.58 * clamp(Math.cos((sx + 0.24) * 1.25), 0, 1);
+
+            // Diagonal overlap seam line.
+            const seamX = -0.14 + 0.36 * ty;
+            const seamDist = Math.abs(sx - seamX);
+            const seamShadow = seamDist < 0.055 ? 0.62 + 0.38 * (seamDist / 0.055) : 1.0;
+
+            // Cinched shadow around the bow tie waist (ty ~ 0.38).
+            const tieShadow = 1.0 - 0.26 * Math.exp(-Math.pow((ty - 0.38) / 0.055, 2));
+            const topShadow = 0.82 + 0.18 * smoothstep(topEdge, topEdge + 36, y);
+
+            const v = (0.34 + 0.66 * crease + grain) * cyl * seamShadow * tieShadow * topShadow;
+            return clamp(v * 1.05, 0.08, 0.98);
+          }
+        };
+      }
+
+      // Large matching tan bow with two puffy loops, waist band, center knot, and two hanging ribbon tails.
+      function makeBowShapes(cx, cy) {
+        const shapes = [];
+
+        // 1. Two wide, graceful hanging ribbon tails curving outside the lower cone edges with V-notched ends.
+        function makeRibbonTail(side) {
+          const tailLen = 285;
+          const tailW = 34;
+          return {
+            ramp: RAMPS.bowRibbon,
+            bounds: {
+              minX: cx - 220,
+              maxX: cx + 220,
+              minY: cy - 10,
+              maxY: cy + tailLen + 25
+            },
+            shade(x, y) {
+              const dy = y - (cy + 10);
+              if (dy < 0 || dy > tailLen) return null;
+              const t = dy / tailLen;
+              // Sweeps gracefully outward past the cone waist, then drapes down with gentle S-wave.
+              const centerX =
+                cx + side * (22 + 108 * Math.pow(t, 0.78) + 16 * Math.sin(t * Math.PI * 1.5));
+              const halfW = (tailW * 0.5) * (0.76 + 0.42 * t);
+              const dx = x - centerX;
+              if (Math.abs(dx) > halfW) return null;
+
+              const nx = dx / (halfW + 1e-4);
+              // Classic V-notch cut at the bottom tip of each ribbon tail.
+              if (t > 0.87 && (t - 0.87) / 0.13 > Math.abs(nx) * 1.15) return null;
+
+              const wave = 0.5 + 0.5 * Math.cos(t * Math.PI * 2.5 + side * 0.6);
+              const cyl = Math.sqrt(Math.max(0, 1 - nx * nx * 0.68));
+              const edgeBright = 1.0 - 0.22 * Math.pow(Math.abs(nx), 3);
+              const topShadow = 0.58 + 0.42 * smoothstep(0.0, 0.14, t);
+              return clamp((0.42 + 0.44 * cyl + 0.16 * wave) * edgeBright * topShadow, 0.16, 1.0);
+            }
+          };
+        }
+        shapes.push(makeRibbonTail(-1));
+        shapes.push(makeRibbonTail(1));
+
+        // 2. Horizontal ribbon band wrapping the cinched waist of the paper cone.
+        shapes.push({
+          ramp: RAMPS.bowRibbon,
+          bounds: { minX: cx - 155, maxX: cx + 155, minY: cy - 24, maxY: cy + 24 },
+          shade(x, y) {
+            const dx = x - cx;
+            const dy = y - cy;
+            const halfW = 132;
+            if (Math.abs(dx) > halfW) return null;
+            const sx = dx / halfW;
+            const curveY = 6 * sx * sx;
+            const halfH = 16 * (1 - 0.12 * sx * sx);
+            if (Math.abs(dy - curveY) > halfH) return null;
+            const ny = (dy - curveY) / halfH;
+            const vCyl = Math.sqrt(Math.max(0, 1 - ny * ny * 0.78));
+            const hCyl = 0.58 + 0.42 * Math.cos((sx + 0.18) * 1.3);
+            return clamp(0.32 + 0.68 * vCyl * hCyl, 0.16, 0.98);
+          }
+        });
+
+        // 3. Large puffy left & right bow loops extending boldly beyond the kraft cone.
+        function makeBowLoop(side) {
+          const loopW = 205;
+          const loopH = 76;
+          return {
+            ramp: RAMPS.bowRibbon,
+            bounds: {
+              minX: cx - 225,
+              maxX: cx + 225,
+              minY: cy - 105,
+              maxY: cy + 95
+            },
+            shade(x, y) {
+              const dx = (x - cx) * side;
+              const dy = y - cy;
+              if (dx < 8 || dx > loopW) return null;
+
+              const t = dx / loopW;
+              // Puffy bow ear silhouette: pinches near knot, swells wide and tall outward.
+              const centerY = -12 * t + 8 * Math.sin(t * Math.PI);
+              const halfH =
+                loopH *
+                Math.pow(t, 0.48) *
+                Math.sqrt(Math.max(0, 1 - Math.pow((t - 0.6) / 0.52, 2) * 0.74));
+              if (halfH <= 1) return null;
+              const relY = dy - centerY;
+              if (Math.abs(relY) > halfH) return null;
+
+              const ny = relY / (halfH + 1e-4);
+
+              // Deep shadowed hollow inside the bow loop fold + bright upper & outer ribbon crest!
+              const hollow = Math.exp(
+                -Math.pow((t - 0.6) / 0.21, 2) - Math.pow((ny + 0.04) / 0.38, 2)
+              );
+              const pinchFolds = 0.14 * Math.cos(ny * Math.PI * 3.0) * (1 - t);
+              const upperLight = 0.78 - 0.32 * ny + 0.18 * Math.sin(t * Math.PI);
+              const rim = 1.0 - 0.22 * Math.pow(Math.abs(ny), 3.0);
+              const sideLit = side < 0 ? 1.06 : 0.96;
+
+              const v = (upperLight - 0.62 * hollow + pinchFolds) * rim * sideLit;
+              return clamp(v, 0.1, 1.0);
+            }
+          };
+        }
+        shapes.push(makeBowLoop(-1));
+        shapes.push(makeBowLoop(1));
+
+        // 4. Sculpted center bow knot.
+        shapes.push({
+          ramp: RAMPS.bowRibbon,
+          bounds: { minX: cx - 36, maxX: cx + 36, minY: cy - 32, maxY: cy + 32 },
+          shade(x, y) {
+            const nx = (x - cx) / 28;
+            const ny = (y - cy) / 24;
+            const r2 = nx * nx + ny * ny;
+            if (r2 > 1.0) return null;
+            const nz = Math.sqrt(Math.max(0, 1 - r2));
+            const ndotl = clamp(nx * -0.32 + ny * -0.45 + nz * 0.84, 0, 1);
+            const crease = 0.08 * Math.cos(ny * Math.PI * 3.0);
+            return clamp(0.32 + 0.68 * ndotl + crease, 0.18, 1.0);
+          }
+        });
+
+        return shapes;
+      }
+
+      // =========================================================================
+      // Offscreen ASCII Sprite Renderer (fine monospace grid + horizontal scanline texture)
+      // =========================================================================
+      const SPRITE_SCALE = 1.0; // 1 sprite pixel = 1 artboard unit (crisp at high DPI)
+      const CELL_W = 5.4;       // horizontal character pitch in artboard units
+      const CELL_H = 8.4;       // vertical scanline pitch (gives crisp terminal scanline texture)
+      const FONT_PX = 7.4;
+
+      function renderShapesToSprite(shapes, bounds, scale = 1.5) {
+        const pad = 12;
+        const minX = Math.floor((bounds.minX - pad) / CELL_W) * CELL_W;
+        const minY = Math.floor((bounds.minY - pad) / CELL_H) * CELL_H;
+        const maxX = Math.ceil((bounds.maxX + pad) / CELL_W) * CELL_W;
+        const maxY = Math.ceil((bounds.maxY + pad) / CELL_H) * CELL_H;
+
+        const wArt = maxX - minX;
+        const hArt = maxY - minY;
+
+        const off = document.createElement("canvas");
+        off.width = Math.max(1, Math.ceil(wArt * scale));
+        off.height = Math.max(1, Math.ceil(hArt * scale));
+        const octx = off.getContext("2d");
+
+        octx.setTransform(scale, 0, 0, scale, 0, 0);
+        octx.font = `700 ${FONT_PX}px ${MONO_FONT}`;
+        octx.textAlign = "center";
+        octx.textBaseline = "middle";
+
+        const cols = Math.ceil(wArt / CELL_W);
+        const rows = Math.ceil(hArt / CELL_H);
+
+        for (let r = 0; r < rows; r++) {
+          const ay = minY + (r + 0.5) * CELL_H;
+          const ly = (r + 0.5) * CELL_H;
+
+          for (let c = 0; c < cols; c++) {
+            const ax = minX + (c + 0.5) * CELL_W;
+            const lx = (c + 0.5) * CELL_W;
+
+            // Find topmost shape containing (ax, ay).
+            for (let i = shapes.length - 1; i >= 0; i--) {
+              const s = shapes[i];
+              const b = s.bounds;
+              if (ax < b.minX || ax > b.maxX || ay < b.minY || ay > b.maxY) continue;
+
+              const val = s.shade(ax, ay);
+              if (val !== null) {
+                // Subtle deterministic hash jitter for organic ASCII texture.
+                const j = (((c * 37 + r * 17) & 7) - 3.5) * 0.012;
+                const ch = pickAsciiChar(val, j);
+                octx.fillStyle = sampleRamp(s.ramp, val);
+                octx.fillText(ch, lx, ly);
+                break;
+              }
+            }
+          }
+        }
+
+        return { canvas: off, x: minX, y: minY, w: wArt, h: hArt };
+      }
+
+      // =========================================================================
+      // Build All Pre-Rendered ASCII Bouquet Layers
+      // =========================================================================
+
+      // 1. Stems & Eucalyptus foliage grouped into 5 animated sprigs that rise & spread in Phase 1.
+      const TIE_X = 500;
+      const TIE_Y = 820;
+
+      function buildSprig(stemDef, leafDefs, delay) {
+        const shapes = [];
+        shapes.push(makeStem(...stemDef, RAMPS.stem));
+        for (const l of leafDefs) {
+          shapes.push(makeEucalyptusLeaf(...l));
+        }
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        for (const s of shapes) {
+          minX = Math.min(minX, s.bounds.minX);
+          maxX = Math.max(maxX, s.bounds.maxX);
+          minY = Math.min(minY, s.bounds.minY);
+          maxY = Math.max(maxY, s.bounds.maxY);
+        }
+        const sprite = renderShapesToSprite(shapes, { minX, maxX, minY, maxY }, 1.45);
+        return { sprite, delay };
+      }
+
+      const sprigs = [
+        // Far-left eucalyptus sprig
+        buildSprig(
+          [492, 820, 340, 620, 178, 340, 6.5],
+          [
+            [248, 558, 36, 30, -0.4, RAMPS.eucalyptus],
+            [295, 512, 34, 28, 0.3, RAMPS.eucalyptusLight],
+            [212, 466, 38, 32, -0.5, RAMPS.eucalyptusLight],
+            [258, 412, 34, 29, 0.2, RAMPS.eucalyptus],
+            [188, 380, 34, 28, -0.6, RAMPS.eucalyptusLight],
+            [218, 336, 28, 24, -0.2, RAMPS.eucalyptus],
+            [225, 625, 38, 30, -0.8, RAMPS.eucalyptus]
+          ],
+          0.08
+        ),
+        // Upper-left eucalyptus sprig
+        buildSprig(
+          [495, 815, 410, 560, 328, 198, 6.5],
+          [
+            [388, 445, 36, 30, -0.3, RAMPS.eucalyptus],
+            [432, 372, 34, 29, 0.4, RAMPS.eucalyptusLight],
+            [350, 290, 36, 30, -0.4, RAMPS.eucalyptusLight],
+            [396, 248, 32, 27, 0.25, RAMPS.eucalyptus],
+            [328, 214, 30, 26, -0.3, RAMPS.eucalyptusLight],
+            [302, 262, 32, 27, -0.7, RAMPS.eucalyptus]
+          ],
+          0.18
+        ),
+        // Center-top tall eucalyptus sprig
+        buildSprig(
+          [500, 815, 496, 520, 502, 166, 6.5],
+          [
+            [465, 345, 35, 29, -0.4, RAMPS.eucalyptus],
+            [536, 340, 35, 29, 0.4, RAMPS.eucalyptusLight],
+            [468, 255, 34, 28, -0.35, RAMPS.eucalyptusLight],
+            [532, 246, 34, 28, 0.35, RAMPS.eucalyptus],
+            [496, 186, 30, 26, 0.0, RAMPS.eucalyptusLight],
+            [504, 540, 36, 30, 0.2, RAMPS.eucalyptus]
+          ],
+          0.0
+        ),
+        // Upper-right eucalyptus sprig
+        buildSprig(
+          [505, 815, 590, 555, 676, 196, 6.5],
+          [
+            [612, 442, 36, 30, 0.3, RAMPS.eucalyptus],
+            [568, 370, 34, 29, -0.4, RAMPS.eucalyptusLight],
+            [652, 288, 36, 30, 0.4, RAMPS.eucalyptusLight],
+            [608, 244, 32, 27, -0.25, RAMPS.eucalyptus],
+            [676, 212, 30, 26, 0.3, RAMPS.eucalyptusLight],
+            [702, 260, 32, 27, 0.7, RAMPS.eucalyptus]
+          ],
+          0.22
+        ),
+        // Far-right eucalyptus sprig
+        buildSprig(
+          [508, 820, 662, 620, 822, 336, 6.5],
+          [
+            [752, 554, 36, 30, 0.4, RAMPS.eucalyptus],
+            [706, 508, 34, 28, -0.3, RAMPS.eucalyptusLight],
+            [788, 462, 38, 32, 0.5, RAMPS.eucalyptusLight],
+            [742, 408, 34, 29, -0.2, RAMPS.eucalyptus],
+            [812, 376, 34, 28, 0.6, RAMPS.eucalyptusLight],
+            [784, 332, 28, 24, 0.2, RAMPS.eucalyptus],
+            [774, 622, 38, 30, 0.8, RAMPS.eucalyptus]
+          ],
+          0.14
+        )
+      ];
+
+      // 2. Build 7 Large Peonies + 4 Edge Buds.
+      // Each peony is split into 4 concentric ASCII bloom-ring sprites (outer -> core)
+      // so petals genuinely unfurl from the spiral centre outward during Phase 2!
+      function buildPeony(cx, cy, radius, petalCount, ramp, phase, bloomStart, bloomDur) {
+        const allPetals = [];
+        for (let i = 0; i < petalCount; i++) {
+          allPetals.push(makePeonyPetal(cx, cy, i, petalCount, radius, ramp, phase));
+        }
+
+        // Partition petals into 4 concentric rings (core -> innerMid -> outerMid -> outer).
+        // Within each ring, draw outer petals first and inner petals on top for natural cupping.
+        const cuts = [
+          [0, Math.floor(petalCount * 0.26)],
+          [Math.floor(petalCount * 0.26), Math.floor(petalCount * 0.52)],
+          [Math.floor(petalCount * 0.52), Math.floor(petalCount * 0.78)],
+          [Math.floor(petalCount * 0.78), petalCount]
+        ];
+
+        const rings = cuts.map(([start, end], ringIdx) => {
+          const ringShapes = [];
+          // Outer-to-inner painter's order so inner petals overlap outer petal bases.
+          for (let i = end - 1; i >= start; i--) {
+            ringShapes.push(allPetals[i]);
+          }
+          const pad = radius * 1.18;
+          const sprite = renderShapesToSprite(
+            ringShapes,
+            { minX: cx - pad, maxX: cx + pad, minY: cy - pad, maxY: cy + pad },
+            1.5
+          );
+          return { sprite, ringIdx };
+        });
+
+        return { cx, cy, radius, rings, bloomStart, bloomDur };
+      }
+
+      // 7 Large Peonies + 4 Edge Buds (back-to-front painter's order).
+      const flowers = [
+        // 4 smaller buds at the outer edges
+        buildPeony(498, 206, 52, 22, RAMPS.peonyBud, 0.5, 2.05, 0.95),
+        buildPeony(196, 368, 48, 20, RAMPS.peonyBud, 1.9, 2.45, 0.95),
+        buildPeony(802, 362, 48, 20, RAMPS.peonyBud, 3.1, 2.60, 0.95),
+        buildPeony(782, 594, 44, 18, RAMPS.peonyBlush, 4.2, 2.95, 0.90),
+
+        // 7 large peonies in cream, ivory, and pale blush-pink
+        buildPeony(356, 314, 114, 48, RAMPS.peonyIvory, 0.8, 1.65, 1.25),
+        buildPeony(642, 310, 112, 48, RAMPS.peonyBlush, 2.1, 1.85, 1.25),
+        buildPeony(280, 488, 114, 48, RAMPS.peonyCreamPink, 3.4, 2.10, 1.25),
+        buildPeony(718, 484, 114, 48, RAMPS.peonyIvory, 4.6, 2.30, 1.25),
+        buildPeony(388, 616, 110, 46, RAMPS.peonyBlush, 1.3, 2.55, 1.25),
+        buildPeony(612, 614, 110, 46, RAMPS.peonyCreamPink, 5.2, 2.75, 1.25),
+        buildPeony(500, 452, 128, 54, RAMPS.peonyBlush, 2.7, 1.35, 1.35) // Center hero peony on top
+      ];
+
+      // 3. Pre-render Back Kraft Paper Collar & Front Kraft Paper Cone + Bow.
+      const backPaperShape = makeBackKraftPaper(500, 495, 800);
+      const backPaperSprite = renderShapesToSprite([backPaperShape], backPaperShape.bounds, 1.45);
+
+      const frontPaperShape = makeFrontKraftCone(500, 650, 1210);
+      const bowShapes = makeBowShapes(500, 862);
+      const frontWrapShapes = [frontPaperShape, ...bowShapes];
+      const frontWrapSprite = renderShapesToSprite(
+        frontWrapShapes,
+        { minX: 220, maxX: 780, minY: 640, maxY: 1230 },
+        1.45
+      );
+
+      // 4. Pre-render 4 small drifting loose ASCII petal sprites.
+      const driftingSprites = [
+        RAMPS.peonyBlush,
+        RAMPS.peonyIvory,
+        RAMPS.peonyCreamPink,
+        RAMPS.peonyBud
+      ].map((ramp, idx) => {
+        const s = makePeonyPetal(0, 0, 14 + idx * 3, 22, 42, ramp, idx * 1.3);
+        return renderShapesToSprite([s], s.bounds, 1.5);
+      });
+
+      // Initialize ~24 drifting petals falling gently down both left & right sides.
+      const rng = createRng(20261223);
+      const driftingPetals = [];
+      for (let i = 0; i < 24; i++) {
+        const onLeft = i % 2 === 0;
+        driftingPetals.push({
+          side: onLeft ? -1 : 1,
+          // Keep petals gracefully framing both sides of the bouquet.
+          baseNX: onLeft ? 0.04 + rng() * 0.25 : 0.71 + rng() * 0.25,
+          startNY: rng(),
+          speedY: 0.032 + rng() * 0.036,
+          swayAmp: 14 + rng() * 24,
+          swayFreq: 0.55 + rng() * 0.75,
+          phase: rng() * Math.PI * 2,
+          rotSpeed: (rng() - 0.5) * 0.9,
+          rot0: rng() * Math.PI * 2,
+          scale: 0.62 + rng() * 0.52,
+          spriteIdx: i % driftingSprites.length
+        });
+      }
+
+      // Initialize tiny white background sparkles.
+      const sparkles = [];
+      for (let i = 0; i < 66; i++) {
+        sparkles.push({
+          nx: rng(),
+          ny: rng(),
+          size: 0.8 + rng() * 1.7,
+          phase: rng() * Math.PI * 2,
+          speed: 0.9 + rng() * 2.1,
+          isCross: rng() < 0.35
+        });
+      }
+
+      // =========================================================================
+      // Responsive Viewport Layout
+      // =========================================================================
+      let viewW = 0;
+      let viewH = 0;
+      let dpr = 1;
+      let baseScale = 1;
+
+      function resize() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const availW = viewW * 0.94;
+        const availH = viewH * 0.94;
+        baseScale = Math.min(availW / ART_W, availH / ART_H);
+      }
+
+      window.addEventListener("resize", resize);
+      resize();
+
+      // =========================================================================
+      // Background Layers: Scrolling Python Code + Twinkling White Sparkles
+      // =========================================================================
+      function drawScrollingPythonCode(absTime) {
+        const lineH = clamp(viewH / 38, 14, 21);
+        const fontSize = clamp(lineH * 0.66, 9.5, 13.5);
+        const blockH = PYTHON_CODE_LINES.length * lineH;
+        const scrollY = (absTime * 16) % blockH;
+
+        ctx.save();
+        ctx.font = `400 ${fontSize}px ${MONO_FONT}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+
+        // Position code gently spanning behind and below the bouquet.
+        const colW = Math.min(viewW * 0.88, 660);
+        const leftX = (viewW - colW) * 0.5;
+        const visibleLines = Math.ceil(viewH / lineH) + 2;
+        const firstLineIdx = Math.floor(scrollY / lineH);
+        const yOffset = -(scrollY % lineH);
+
+        for (let i = 0; i < visibleLines; i++) {
+          const line = PYTHON_CODE_LINES[(firstLineIdx + i) % PYTHON_CODE_LINES.length];
+          if (!line) continue;
+
+          const y = yOffset + i * lineH;
+          const ny = y / viewH;
+
+          // Fade softly at top edge, clearer behind and below the bouquet.
+          const edgeFade = smoothstep(0.0, 0.14, ny) * smoothstep(1.0, 0.88, ny);
+          const lowerBoost = 0.78 + 0.52 * smoothstep(0.42, 0.86, ny);
+          const isComment = line.trimStart().startsWith("#");
+          const alpha = (isComment ? 0.22 : 0.17) * edgeFade * lowerBoost;
+
+          ctx.fillStyle = `rgba(182, 188, 198, ${alpha.toFixed(3)})`;
+          ctx.fillText(line, leftX, y);
+        }
+
+        ctx.restore();
+      }
+
+      function drawSparkles(absTime) {
+        for (let i = 0; i < sparkles.length; i++) {
+          const sp = sparkles[i];
+          const tw = 0.2 + 0.8 * (0.5 + 0.5 * Math.sin(absTime * sp.speed + sp.phase));
+          const alpha = 0.16 + 0.68 * tw;
+          const x = sp.nx * viewW;
+          const y = sp.ny * viewH;
+          const r = sp.size * (0.7 + 0.4 * tw);
+
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (sp.isCross && tw > 0.52) {
+            const arm = r * 2.6;
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.55).toFixed(3)})`;
+            ctx.lineWidth = 0.7;
+            ctx.beginPath();
+            ctx.moveTo(x - arm, y);
+            ctx.lineTo(x + arm, y);
+            ctx.moveTo(x, y - arm);
+            ctx.lineTo(x, y + arm);
+            ctx.stroke();
+          }
+        }
+      }
+
+      function drawDriftingPetals(absTime, bouquetAlpha) {
+        ctx.save();
+        for (let i = 0; i < driftingPetals.length; i++) {
+          const p = driftingPetals[i];
+          const ny = (p.startNY + absTime * p.speedY) % 1.16 - 0.08;
+          const x = p.baseNX * viewW + Math.sin(absTime * p.swayFreq + p.phase) * p.swayAmp;
+          const y = ny * viewH;
+          const fade = smoothstep(-0.06, 0.1, ny) * smoothstep(1.06, 0.88, ny);
+          const rot = p.rot0 + absTime * p.rotSpeed + Math.sin(absTime * 0.8 + p.phase) * 0.35;
+          const sp = driftingSprites[p.spriteIdx];
+          const drawScale = baseScale * p.scale;
+
+          ctx.save();
+          ctx.globalAlpha = fade * 0.84 * (0.35 + 0.65 * bouquetAlpha);
+          ctx.translate(x, y);
+          ctx.rotate(rot);
+          ctx.drawImage(
+            sp.canvas,
+            -sp.w * 0.5 * drawScale,
+            -sp.h * 0.5 * drawScale,
+            sp.w * drawScale,
+            sp.h * drawScale
+          );
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // Main Animation Timeline (~6.2s animation -> hold -> smooth loop)
+      // =========================================================================
+      const CYCLE_DUR = 11.2; // seconds
+
+      function drawBouquet(cycleT, absTime) {
+        // Gentle loop fade-out only in the final 0.85s, fade-in over first 0.25s.
+        const loopAlpha =
+          smoothstep(0.0, 0.22, cycleT) * smoothstep(CYCLE_DUR, CYCLE_DUR - 0.85, cycleT);
+        if (loopAlpha <= 0.005) return loopAlpha;
+
+        // Phase 3: Camera smoothly pulls back from blooming peony crown (zoom 1.48)
+        // to reveal the full bouquet in its kraft-paper cone and bow (zoom 1.0).
+        const zoomProg = easeInOutCubic(clamp((cycleT - 3.25) / 2.95, 0, 1));
+        const camZoom = lerp(1.48, 1.0, zoomProg);
+        const camFocusX = ART_W * 0.5;
+        const camFocusY = lerp(455, ART_H * 0.5, zoomProg);
+
+        // Subtle living breath sway once bloomed.
+        const gentleSway = Math.sin(absTime * 0.75) * 0.008 * smoothstep(2.0, 5.0, cycleT);
+
+        ctx.save();
+        ctx.globalAlpha = loopAlpha;
+
+        // Apply camera transform centered on viewport.
+        const totalScale = baseScale * camZoom;
+        ctx.translate(viewW * 0.5, viewH * 0.5);
+        ctx.rotate(gentleSway);
+        ctx.scale(totalScale, totalScale);
+        ctx.translate(-camFocusX, -camFocusY);
+
+        // Wrap cone & bow reveal smoothly as Phase 3 zoom-out begins.
+        const wrapAlpha = smoothstep(2.55, 3.85, cycleT);
+        const wrapRise = (1 - easeOutCubic(clamp((cycleT - 2.55) / 1.4, 0, 1))) * 45;
+
+        // 1. Back kraft-paper collar (behind stems & flowers)
+        if (wrapAlpha > 0.005) {
+          ctx.save();
+          ctx.globalAlpha = loopAlpha * wrapAlpha;
+          ctx.translate(0, wrapRise);
+          ctx.drawImage(
+            backPaperSprite.canvas,
+            backPaperSprite.x,
+            backPaperSprite.y,
+            backPaperSprite.w,
+            backPaperSprite.h
+          );
+          ctx.restore();
+        }
+
+        // 2. Phase 1: Slender green stems & eucalyptus leaves rise and spread upward first.
+        for (let i = 0; i < sprigs.length; i++) {
+          const sp = sprigs[i];
+          const p = easeOutCubic(clamp((cycleT - sp.delay) / 1.55, 0, 1));
+          if (p <= 0.001) continue;
+
+          ctx.save();
+          ctx.globalAlpha = loopAlpha * smoothstep(0.0, 0.25, p);
+          // Scale upward and outward from the bouquet tie waist.
+          ctx.translate(TIE_X, TIE_Y);
+          ctx.scale(0.32 + 0.68 * p, 0.08 + 0.92 * p);
+          ctx.translate(-TIE_X, -TIE_Y);
+          ctx.drawImage(sp.sprite.canvas, sp.sprite.x, sp.sprite.y, sp.sprite.w, sp.sprite.h);
+          ctx.restore();
+        }
+
+        // 3. Phase 2: Peony heads bloom and unfurl one by one, petals opening from spiral centre outward.
+        for (let i = 0; i < flowers.length; i++) {
+          const fl = flowers[i];
+          const localT = cycleT - fl.bloomStart;
+          if (localT <= 0) continue;
+
+          // Draw rings from outer (3) to inner core (0) so inner spiral overlaps outer bases,
+          // while timing their unfurl from core (0) first -> outer (3) last!
+          for (let rIdx = fl.rings.length - 1; rIdx >= 0; rIdx--) {
+            const ring = fl.rings[rIdx];
+            // Core opens immediately (offset 0), outer petals unfurl slightly later.
+            const ringDelay = rIdx * (fl.bloomDur * 0.16);
+            const ringDur = fl.bloomDur * 0.68;
+            const p = easeOutCubic(clamp((localT - ringDelay) / ringDur, 0, 1));
+            if (p <= 0.001) continue;
+
+            const ringScale = 0.18 + 0.82 * p;
+            const unfurlSpin = (1 - p) * (rIdx % 2 === 0 ? -0.26 : 0.22);
+
+            ctx.save();
+            ctx.globalAlpha = loopAlpha * smoothstep(0.0, 0.28, p);
+            ctx.translate(fl.cx, fl.cy);
+            ctx.rotate(unfurlSpin);
+            ctx.scale(ringScale, ringScale);
+            ctx.translate(-fl.cx, -fl.cy);
+            ctx.drawImage(
+              ring.sprite.canvas,
+              ring.sprite.x,
+              ring.sprite.y,
+              ring.sprite.w,
+              ring.sprite.h
+            );
+            ctx.restore();
+          }
+        }
+
+        // 4. Phase 3: Front tan kraft-paper cone + large matching bow & ribbon tails.
+        if (wrapAlpha > 0.005) {
+          ctx.save();
+          ctx.globalAlpha = loopAlpha * wrapAlpha;
+          ctx.translate(0, wrapRise);
+          ctx.drawImage(
+            frontWrapSprite.canvas,
+            frontWrapSprite.x,
+            frontWrapSprite.y,
+            frontWrapSprite.w,
+            frontWrapSprite.h
+          );
+          ctx.restore();
+        }
+
+        ctx.restore();
+        return loopAlpha;
+      }
+
+      // Subtle terminal horizontal scanline texture across the viewport.
+      function drawScanlineOverlay() {
+        const pitch = Math.max(3, Math.round(CELL_H * baseScale * 0.5));
+        ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
+        for (let y = 0; y < viewH; y += pitch) {
+          ctx.fillRect(0, y, viewW, 1);
+        }
+      }
+
+      // =========================================================================
+      // Animation Loop
+      // =========================================================================
+      const startPerf = performance.now();
+
+      // Support optional ?t=<seconds> query parameter for deterministic frame inspection.
+      const urlParams = new URLSearchParams(window.location.search);
+      const frozenTime = urlParams.has("t") ? parseFloat(urlParams.get("t")) : null;
+
+      function frame(now) {
+        const absTime =
+          frozenTime !== null && !Number.isNaN(frozenTime)
+            ? frozenTime
+            : (now - startPerf) * 0.001;
+        const cycleT = absTime % CYCLE_DUR;
+
+        // Solid black background.
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Background scrolling Python code + twinkling white sparkles.
+        drawScrollingPythonCode(absTime);
+        drawSparkles(absTime);
+
+        // Animated ASCII peony bouquet.
+        const bouquetAlpha = drawBouquet(cycleT, absTime);
+
+        // Loose drifting petals down both sides of the frame.
+        drawDriftingPetals(absTime, bouquetAlpha);
+
+        // Subtle terminal horizontal scanline texture.
+        drawScanlineOverlay();
+
+        if (frozenTime === null) {
+          requestAnimationFrame(frame);
+        }
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
